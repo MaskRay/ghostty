@@ -3109,6 +3109,35 @@ pub const Surface = extern struct {
         }
     }
 
+    // Neither signal comes with a paired `released`.
+    fn gcMouseCancel(
+        _: *gtk.GestureClick,
+        _: ?*gdk.EventSequence,
+        self: *Self,
+    ) callconv(.c) void {
+        self.releaseHeldMouseButtons();
+    }
+
+    fn gcMouseUnpairedRelease(
+        _: *gtk.GestureClick,
+        _: f64,
+        _: f64,
+        _: c_uint,
+        _: ?*gdk.EventSequence,
+        self: *Self,
+    ) callconv(.c) void {
+        self.releaseHeldMouseButtons();
+    }
+
+    fn releaseHeldMouseButtons(self: *Self) void {
+        const priv = self.private();
+        priv.suppress_left_mouse_release = false;
+        const surface = priv.core_surface orelse return;
+        surface.mouseReleaseHeldButtons() catch |err| {
+            log.warn("error releasing held mouse buttons err={}", .{err});
+        };
+    }
+
     fn ecMouseMotion(
         ec: *gtk.EventControllerMotion,
         x: f64,
@@ -4046,6 +4075,8 @@ pub const Surface = extern struct {
             class.bindTemplateCallback("key_released", &ecKeyReleased);
             class.bindTemplateCallback("mouse_down", &gcMouseDown);
             class.bindTemplateCallback("mouse_up", &gcMouseUp);
+            class.bindTemplateCallback("mouse_unpaired_release", &gcMouseUnpairedRelease);
+            class.bindTemplateCallback("mouse_cancel", &gcMouseCancel);
             class.bindTemplateCallback("mouse_motion", &ecMouseMotion);
             class.bindTemplateCallback("mouse_leave", &ecMouseLeave);
             class.bindTemplateCallback("scroll_vertical", &ecMouseScrollVertical);

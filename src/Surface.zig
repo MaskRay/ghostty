@@ -3485,6 +3485,11 @@ pub fn focusCallback(self: *Surface, focused: bool) !void {
     }, .{ .forever = {} });
 
     if (!focused) unfocused: {
+        // The release of a button held across focus loss may never arrive.
+        self.mouseReleaseHeldButtons() catch |err| {
+            log.warn("error releasing mouse buttons on focus loss err={}", .{err});
+        };
+
         // If we lost focus and we have a keypress, then we want to send a key
         // release event for it. Depending on the apprt, this CAN result in
         // duplicate key release events, but that is better than not sending
@@ -3913,6 +3918,28 @@ pub fn mouseCaptured(self: *Surface) bool {
     self.renderer_state.mutex.lockUncancelable(global.io());
     defer self.renderer_state.mutex.unlock(global.io());
     return self.io.terminal.flags.mouse_event != .none;
+}
+
+/// Release buttons whose release event was lost (focus loss, cancelled
+/// gesture). Bypasses mouseButtonCallback so nothing is treated as a click.
+pub fn mouseReleaseHeldButtons(self: *Surface) !void {
+    for (&self.mouse.click_state, 0..) |*state, i| {
+        if (state.* != .press) continue;
+        state.* = .release;
+        const button: input.MouseButton = @enumFromInt(i);
+        if (button == .left and self.selection_scroll_active) {
+            self.queueIo(
+                .{ .selection_scroll = false },
+                .unlocked,
+            );
+        }
+
+        self.renderer_state.mutex.lockUncancelable(global.io());
+        defer self.renderer_state.mutex.unlock(global.io());
+        if (!self.isMouseReporting()) continue;
+        const pos = try self.rt_surface.getCursorPos();
+        self.mouseReport(button, .release, self.mouse.mods, pos);
+    }
 }
 
 /// Called for mouse button press/release events. This will return true
